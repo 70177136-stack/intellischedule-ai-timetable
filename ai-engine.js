@@ -1,28 +1,11 @@
 // ============================================================================
-// IntelliSchedule AI Engine v2.0
+// IntelliSchedule AI Engine
 // Hybrid Constraint Satisfaction (CSP + MRV + LCV) & Simulated Annealing Solver
-// Supports custom operating hours (default 08:00-18:00), optional Jummah break,
-// custom degrees/sections/rooms, and full-department batch optimization.
+// Enforces 08:00-18:00 window, Friday Jummah break, and zero hard clashes.
 // ============================================================================
 
 window.AI_SCHEDULER = (() => {
   const { DAYS, SLOTS, JUMMAH_SLOTS, ROOMS } = window.DEPT_DATA;
-
-  const DEFAULT_SETTINGS = {
-    departmentName: "Department of Intelligent Systems",
-    termTitle: "Fall 2026 (v1.9)",
-    startSlot: 0,      // 08:00
-    endSlot: 20,       // 18:00
-    jummahEnabled: true
-  };
-
-  function getSettings(settings) {
-    const s = { ...DEFAULT_SETTINGS, ...(settings || {}) };
-    s.startSlot = Math.max(0, Math.min(SLOTS.length - 2, Number(s.startSlot) || 0));
-    s.endSlot = Math.max(s.startSlot + 2, Math.min(SLOTS.length, Number(s.endSlot) || SLOTS.length));
-    s.jummahEnabled = s.jummahEnabled !== false;
-    return s;
-  }
 
   function buildRoomMap(roomsList) {
     const list = (Array.isArray(roomsList) && roomsList.length) ? roomsList : ROOMS;
@@ -51,14 +34,12 @@ window.AI_SCHEDULER = (() => {
     return aStart < bEnd && bStart < aEnd;
   }
 
-  function hitsJummah(day, start, end, settings) {
-    const cfg = getSettings(settings);
-    if (!cfg.jummahEnabled || day !== "Friday") return false;
+  function hitsJummah(day, start, end) {
+    if (day !== "Friday") return false;
     return JUMMAH_SLOTS.some(slot => start <= slot && slot < end);
   }
 
-  function detectConflicts(sessions, settings = null) {
-    const cfg = getSettings(settings);
+  function detectConflicts(sessions) {
     const roomClashes = [];
     const teacherClashes = [];
     const sectionClashes = [];
@@ -67,11 +48,11 @@ window.AI_SCHEDULER = (() => {
 
     for (let i = 0; i < sessions.length; i++) {
       const a = sessions[i];
-      if (a.start < cfg.startSlot || a.end > cfg.endSlot || a.start >= a.end) {
-        hoursViolations.push({ session: a, reason: `Outside operating window (${SLOTS[cfg.startSlot].split("-")[0]}–${SLOTS[cfg.endSlot - 1].split("-")[1]})` });
+      if (a.start < 0 || a.end > SLOTS.length || a.start >= a.end) {
+        hoursViolations.push({ session: a, reason: "Outside 08:00-18:00 window" });
       }
-      if (hitsJummah(a.day, a.start, a.end, cfg)) {
-        jummahViolations.push({ session: a, reason: "Overlaps Friday Jummah Break (13:00–14:00)" });
+      if (hitsJummah(a.day, a.start, a.end)) {
+        jummahViolations.push({ session: a, reason: "Overlaps Friday Jummah Break (13:00-14:00)" });
       }
     }
 
@@ -92,14 +73,17 @@ window.AI_SCHEDULER = (() => {
           const b = list[j];
           if (!overlaps(a.start, a.end, b.start, b.end)) continue;
 
+          // 1. Room clash (Online Zoom can host parallel online sessions if needed, physical rooms cannot)
           if (a.room === b.room && a.room !== "Online (Zoom)") {
             roomClashes.push({ day, room: a.room, a, b });
           }
 
+          // 2. Teacher clash
           if (!isIgnoredTeacher(a.teacher) && !isIgnoredTeacher(b.teacher) && aTeacher === normalizeTeacher(b.teacher)) {
             teacherClashes.push({ day, teacher: a.teacher, a, b });
           }
 
+          // 3. Section clash
           const bSecs = expandSectionKeys(b);
           const sharedSec = aSecs.find(sec => bSecs.includes(sec));
           if (sharedSec) {
@@ -126,12 +110,13 @@ window.AI_SCHEDULER = (() => {
     };
   }
 
-  function evaluateFitness(sessions, customRooms = null, settings = null) {
-    const cfg = getSettings(settings);
-    const conflicts = detectConflicts(sessions, cfg);
+  function evaluateFitness(sessions, customRooms = null) {
+    const conflicts = detectConflicts(sessions);
     const roomMap = buildRoomMap(customRooms);
 
+    // Group by section -> day for compactness & spread
     const secDays = {};
+    const teacherLoad = {};
     let morningWeight = 0;
     let totalClasses = 0;
     let roomMatchScore = 0;
@@ -140,11 +125,13 @@ window.AI_SCHEDULER = (() => {
       if (sess.degree === "DEPT") continue;
       totalClasses++;
 
+      // Prefer morning/midday slots (0..13) vs late afternoon (16..19)
       const mid = (sess.start + sess.end) / 2;
       if (mid <= 12) morningWeight += 1.0;
       else if (mid <= 16) morningWeight += 0.85;
       else morningWeight += 0.65;
 
+      // Room type alignment
       const rInfo = roomMap[sess.room];
       if (!rInfo) {
         roomMatchScore += 0.8;
@@ -163,8 +150,16 @@ window.AI_SCHEDULER = (() => {
         if (!secDays[secKey][sess.day]) secDays[secKey][sess.day] = [];
         secDays[secKey][sess.day].push(sess);
       }
+
+      if (!isIgnoredTeacher(sess.teacher)) {
+        const t = normalizeTeacher(sess.teacher);
+        if (!teacherLoad[t]) teacherLoad[t] = {};
+        if (!teacherLoad[t][sess.day]) teacherLoad[t][sess.day] = [];
+        teacherLoad[t][sess.day].push(sess);
+      }
     }
 
+    // Student compactness: penalize big idle gaps (>1 hour) on any day
     let gapTotalSlots = 0;
     let dayCount = 0;
     let balancedDays = 0;
@@ -185,7 +180,9 @@ window.AI_SCHEDULER = (() => {
     const morningPct = totalClasses ? (morningWeight / totalClasses) * 100 : 100;
     const roomAlignPct = totalClasses ? (roomMatchScore / totalClasses) * 100 : 100;
 
+    // Weighted soft score
     let score = (compactnessPct * 0.35) + (balancePct * 0.25) + (morningPct * 0.20) + (roomAlignPct * 0.20);
+    // Hard conflict penalty
     score = Math.max(0, Math.min(100, score - conflicts.hardConflicts * 12));
 
     return {
@@ -198,12 +195,12 @@ window.AI_SCHEDULER = (() => {
     };
   }
 
-  function buildOccupancy(sessions, settings = null) {
-    const cfg = getSettings(settings);
-    const roomBusy = {};
-    const teacherBusy = {};
-    const sectionBusy = {};
-    const sectionDayCourse = {};
+  // Fast incremental occupancy index for O(1)/O(slots) clash checks during AI search
+  function buildOccupancy(sessions) {
+    const roomBusy = {};    // `${day}|${room}` -> Set(slot)
+    const teacherBusy = {}; // `${day}|${teacherNorm}` -> Set(slot)
+    const sectionBusy = {}; // `${day}|${secKey}` -> Set(slot)
+    const sectionDayCourse = {}; // `${secKey}|${day}` -> Set(courseName)
 
     const add = (sess) => {
       if (sess.room !== "Online (Zoom)") {
@@ -253,8 +250,8 @@ window.AI_SCHEDULER = (() => {
     for (const s of sessions) add(s);
 
     const isFree = (day, room, teacher, secKeys, start, end) => {
-      if (start < cfg.startSlot || end > cfg.endSlot || start >= end) return false;
-      if (hitsJummah(day, start, end, cfg)) return false;
+      if (start < 0 || end > SLOTS.length || start >= end) return false;
+      if (hitsJummah(day, start, end)) return false;
 
       if (room !== "Online (Zoom)") {
         const rSet = roomBusy[`${day}|${room}`];
@@ -304,17 +301,21 @@ window.AI_SCHEDULER = (() => {
   function scoreCandidate(occ, secKey, day, start, end, roomObj, desiredRoomType, courseName) {
     let cost = 0;
 
+    // 1. Room type exact match bonus
     if (roomObj.type !== desiredRoomType) cost += 25;
 
+    // 2. Same course on same day penalty (prefer spreading across week)
     const cdk = `${secKey}|${day}`;
     if (occ.sectionDayCourse[cdk] && occ.sectionDayCourse[cdk].has(courseName)) {
       cost += 90;
     }
 
+    // 3. Time of day preference (08:00-15:30 preferred over 16:30-18:00)
     if (start >= 16) cost += 18;
     else if (start >= 14) cost += 6;
-    else if (start >= 2 && start <= 10) cost -= 3;
+    else if (start >= 2 && start <= 10) cost -= 3; // prime morning/midday
 
+    // 4. Compactness: check existing busy slots for this section on this day
     const sSet = occ.sectionBusy[`${day}|${secKey}`];
     if (sSet && sSet.size > 0) {
       let minBusy = 20, maxBusy = -1;
@@ -322,15 +323,20 @@ window.AI_SCHEDULER = (() => {
         if (t < minBusy) minBusy = t;
         if (t > maxBusy) maxBusy = t;
       }
+      // Prefer placing adjacent or with <= 1 hour gap
       let dist = 0;
       if (end <= minBusy) dist = minBusy - end;
       else if (start >= maxBusy + 1) dist = start - (maxBusy + 1);
       cost += dist * 4;
+
+      // Penalize overloaded day (> 10 slots = 5 hours already)
       if (sSet.size >= 10) cost += 14;
     } else {
+      // Fresh day is balanced
       cost -= 4;
     }
 
+    // 5. Prefer standard aligned start times (e.g. 08:00, 09:30, 11:00, 12:30, 14:00, 15:30)
     if (start % 3 === 0 || start === 1 || start === 6 || start === 12) {
       cost -= 2;
     }
@@ -338,13 +344,17 @@ window.AI_SCHEDULER = (() => {
     return cost;
   }
 
-  function scheduleDepartmentBatchAI(existingSessions, sectionSpecs, customRooms = null, settings = null) {
+  /**
+   * Main AI Model Entry Point:
+   * Schedules one or many student sections simultaneously using Global CSP (MRV + LCV)
+   * followed by Simulated Annealing refinement.
+   */
+  function scheduleDepartmentBatchAI(existingSessions, sectionSpecs, customRooms = null) {
     const t0 = performance.now();
-    const cfg = getSettings(settings);
     const roomsPool = (Array.isArray(customRooms) && customRooms.length) ? customRooms : ROOMS;
     const roomMap = buildRoomMap(roomsPool);
     const baseSessions = existingSessions.map(x => ({ ...x }));
-    const occ = buildOccupancy(baseSessions, cfg);
+    const occ = buildOccupancy(baseSessions);
 
     const tasks = [];
     let seqId = 1;
@@ -376,9 +386,9 @@ window.AI_SCHEDULER = (() => {
       const candidateRooms = getRoomsForType(task.roomType, roomsPool);
       let count = 0;
       for (const day of task.daysPool) {
-        for (let start = cfg.startSlot; start <= cfg.endSlot - task.slots; start++) {
+        for (let start = 0; start <= SLOTS.length - task.slots; start++) {
           const end = start + task.slots;
-          if (hitsJummah(day, start, end, cfg)) continue;
+          if (hitsJummah(day, start, end)) continue;
           for (const r of candidateRooms) {
             if (occ.isFree(day, r.name, task.teacher, [task.secKey], start, end)) {
               count++;
@@ -404,9 +414,9 @@ window.AI_SCHEDULER = (() => {
       let candidateCount = 0;
 
       for (const day of task.daysPool) {
-        for (let start = cfg.startSlot; start <= cfg.endSlot - task.slots; start++) {
+        for (let start = 0; start <= SLOTS.length - task.slots; start++) {
           const end = start + task.slots;
-          if (hitsJummah(day, start, end, cfg)) continue;
+          if (hitsJummah(day, start, end)) continue;
 
           for (const r of candidateRooms) {
             if (!occ.isFree(day, r.name, task.teacher, [task.secKey], start, end)) continue;
@@ -453,8 +463,9 @@ window.AI_SCHEDULER = (() => {
       }
     }
 
+    // Phase 2: Simulated Annealing Local Search Refinement
     const fitnessHistory = [];
-    const currentEval = evaluateFitness([...baseSessions, ...placed], roomsPool, cfg);
+    const currentEval = evaluateFitness([...baseSessions, ...placed], roomsPool);
     const fitnessBefore = currentEval.score;
     fitnessHistory.push({ iter: 0, score: currentEval.score });
 
@@ -470,12 +481,10 @@ window.AI_SCHEDULER = (() => {
       const desiredType = target.kind === "online" ? "online" : (target.kind === "lab" ? (roomMap[target.room]?.type || "itlab") : "lecture");
       const candidateRooms = getRoomsForType(desiredType, roomsPool);
       const dPool = target._daysPool || ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
-      const duration = target.end - target.start;
-      const maxStart = cfg.endSlot - duration;
-      if (maxStart < cfg.startSlot || candidateRooms.length === 0) continue;
 
       const randDay = dPool[Math.floor(Math.random() * dPool.length)];
-      const randStart = cfg.startSlot + Math.floor(Math.random() * (maxStart - cfg.startSlot + 1));
+      const duration = target.end - target.start;
+      const randStart = Math.floor(Math.random() * (SLOTS.length - duration + 1));
       const randEnd = randStart + duration;
       const randRoom = candidateRooms[Math.floor(Math.random() * candidateRooms.length)];
 
@@ -493,7 +502,7 @@ window.AI_SCHEDULER = (() => {
           occ.add(target);
 
           if (iter % 15 === 0 || delta < 0) {
-            const evalNow = evaluateFitness([...baseSessions, ...placed], roomsPool, cfg);
+            const evalNow = evaluateFitness([...baseSessions, ...placed], roomsPool);
             if (evalNow.score > bestScore && evalNow.conflicts.hardConflicts === 0) {
               bestScore = evalNow.score;
               bestPlaced = placed.map(x => ({ ...x }));
@@ -512,9 +521,10 @@ window.AI_SCHEDULER = (() => {
       temp *= 0.97;
     }
 
+    // Strip internal _daysPool helper
     const cleanedPlaced = bestPlaced.map(({ _daysPool, ...rest }) => rest);
     const finalSessions = [...baseSessions, ...cleanedPlaced];
-    const finalEval = evaluateFitness(finalSessions, roomsPool, cfg);
+    const finalEval = evaluateFitness(finalSessions, roomsPool);
     if (fitnessHistory[fitnessHistory.length - 1].score < finalEval.score) {
       fitnessHistory.push({ iter: iterations, score: finalEval.score });
     }
@@ -534,18 +544,21 @@ window.AI_SCHEDULER = (() => {
     };
   }
 
-  function scheduleNewSectionAI(existingSessions, spec, customRooms = null, settings = null) {
-    return scheduleDepartmentBatchAI(existingSessions, [spec], customRooms, settings);
+  function scheduleNewSectionAI(existingSessions, spec, customRooms = null) {
+    return scheduleDepartmentBatchAI(existingSessions, [spec], customRooms);
   }
 
-  function reoptimizeDepartmentAI(sessions, customRooms = null, settings = null) {
+  /**
+   * Re-optimizes movable sessions across the entire department using Simulated Annealing
+   * while guaranteeing 0 hard conflicts and preserving Jummah & Reserved blocks.
+   */
+  function reoptimizeDepartmentAI(sessions, customRooms = null) {
     const t0 = performance.now();
-    const cfg = getSettings(settings);
     const roomsPool = (Array.isArray(customRooms) && customRooms.length) ? customRooms : ROOMS;
     const roomMap = buildRoomMap(roomsPool);
     const working = sessions.map(x => ({ ...x }));
-    const occ = buildOccupancy(working, cfg);
-    const initialEval = evaluateFitness(working, roomsPool, cfg);
+    const occ = buildOccupancy(working);
+    const initialEval = evaluateFitness(working, roomsPool);
     const fitnessHistory = [{ iter: 0, score: initialEval.score }];
 
     const movableIndices = working
@@ -564,18 +577,14 @@ window.AI_SCHEDULER = (() => {
       const secKeys = expandSectionKeys(target);
       const secKey = secKeys[0];
       const duration = target.end - target.start;
-      const maxStart = cfg.endSlot - duration;
-      if (maxStart < cfg.startSlot) continue;
-
       const isWeekendSec = target.section === "Sec D" && (target.day === "Saturday" || target.day === "Sunday");
       const dayPool = isWeekendSec ? ["Saturday", "Sunday"] : regularDays;
 
       const desiredType = target.kind === "online" ? "online" : (target.kind === "lab" ? (roomMap[target.room]?.type || "itlab") : "lecture");
       const rooms = getRoomsForType(desiredType, roomsPool);
-      if (rooms.length === 0) continue;
 
       const candDay = dayPool[Math.floor(Math.random() * dayPool.length)];
-      const candStart = cfg.startSlot + Math.floor(Math.random() * (maxStart - cfg.startSlot + 1));
+      const candStart = Math.floor(Math.random() * (SLOTS.length - duration + 1));
       const candEnd = candStart + duration;
       const candRoom = rooms[Math.floor(Math.random() * rooms.length)];
 
@@ -599,7 +608,7 @@ window.AI_SCHEDULER = (() => {
       }
 
       if (iter % 20 === 0) {
-        const evalNow = evaluateFitness(working, roomsPool, cfg);
+        const evalNow = evaluateFitness(working, roomsPool);
         if (evalNow.conflicts.hardConflicts === 0 && evalNow.score > bestScore) {
           bestScore = evalNow.score;
           bestState = working.map(x => ({ ...x }));
@@ -609,7 +618,7 @@ window.AI_SCHEDULER = (() => {
       temp *= 0.96;
     }
 
-    const finalEval = evaluateFitness(bestState, roomsPool, cfg);
+    const finalEval = evaluateFitness(bestState, roomsPool);
     const solverTimeMs = Math.max(1, Math.round(performance.now() - t0));
 
     return {
@@ -622,20 +631,19 @@ window.AI_SCHEDULER = (() => {
     };
   }
 
-  function findBestSingleSlotAI(sessions, params, customRooms = null, settings = null) {
-    const cfg = getSettings(settings);
+  function findBestSingleSlotAI(sessions, params, customRooms = null) {
     const { degree, semester, section, course, teacher, roomType, slots, preferredDays } = params;
     const secKey = `${degree}|${semester}|${section}`;
-    const occ = buildOccupancy(sessions, cfg);
+    const occ = buildOccupancy(sessions);
     const rooms = getRoomsForType(roomType || "lecture", customRooms);
     const daysPool = (preferredDays && preferredDays.length) ? preferredDays : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const dur = Math.max(1, Math.min(8, Number(slots) || 3));
 
     const suggestions = [];
     for (const day of daysPool) {
-      for (let start = cfg.startSlot; start <= cfg.endSlot - dur; start++) {
+      for (let start = 0; start <= SLOTS.length - dur; start++) {
         const end = start + dur;
-        if (hitsJummah(day, start, end, cfg)) continue;
+        if (hitsJummah(day, start, end)) continue;
         for (const r of rooms) {
           if (occ.isFree(day, r.name, teacher, [secKey], start, end)) {
             const cost = scoreCandidate(occ, secKey, day, start, end, r, roomType || "lecture", course);
@@ -647,7 +655,7 @@ window.AI_SCHEDULER = (() => {
               cost,
               timeLabel: `${SLOTS[start].split("-")[0]} - ${SLOTS[end - 1].split("-")[1]}`
             });
-            break;
+            break; // top room per day+start
           }
         }
       }
@@ -658,8 +666,6 @@ window.AI_SCHEDULER = (() => {
   }
 
   return {
-    DEFAULT_SETTINGS,
-    getSettings,
     expandSectionKeys,
     detectConflicts,
     evaluateFitness,
