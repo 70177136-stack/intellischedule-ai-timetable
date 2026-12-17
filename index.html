@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>IntelliSchedule AI — Department of Intelligent Systems Timetable</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#06b6d4" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="IntelliSchedule AI" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -94,6 +101,9 @@
         </button>
         <button id="btn-reset-baseline" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer">
           ↺ Reset v1.9
+        </button>
+        <button id="btn-install-pwa" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 text-slate-950 hover:bg-cyan-400 transition cursor-pointer">
+          📲 Install App
         </button>
       </div>
     </div>
@@ -789,5 +799,37 @@
   <script src="data.js"></script>
   <script src="ai-engine.js"></script>
   <script src="app.js"></script>
+  <script>
+    (() => {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
+      let deferredPrompt = null;
+      const installBtn = document.getElementById("btn-install-pwa");
+      if (window.matchMedia("(display-mode: standalone)").matches && installBtn) {
+        installBtn.classList.add("hidden");
+      }
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        if (installBtn) installBtn.classList.remove("hidden");
+      });
+      window.addEventListener("appinstalled", () => {
+        deferredPrompt = null;
+        if (installBtn) installBtn.classList.add("hidden");
+      });
+      if (installBtn) {
+        installBtn.addEventListener("click", async () => {
+          if (deferredPrompt) {
+            deferredPrompt.prompt();
+            await deferredPrompt.userChoice;
+            deferredPrompt = null;
+          } else {
+            alert("App Install karne ke liye:\n• Chrome / Edge (PC): Address bar ke right side 'Install IntelliSchedule AI' icon par click karein (ya Menu ⋮ → Cast, save, and share → Install page as app).\n• Mobile (Android): Chrome Menu ⋮ → Add to Home screen / Install app.\n• iPhone (Safari): Share button → Add to Home Screen.");
+          }
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
