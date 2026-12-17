@@ -7,7 +7,10 @@
 window.AI_SCHEDULER = (() => {
   const { DAYS, SLOTS, JUMMAH_SLOTS, ROOMS } = window.DEPT_DATA;
 
-  const ROOM_MAP = Object.fromEntries(ROOMS.map(r => [r.name, r]));
+  function buildRoomMap(roomsList) {
+    const list = (Array.isArray(roomsList) && roomsList.length) ? roomsList : ROOMS;
+    return Object.fromEntries(list.map(r => [r.name, r]));
+  }
 
   function expandSectionKeys(session) {
     if (session.degree === "DEPT") return [];
@@ -107,8 +110,9 @@ window.AI_SCHEDULER = (() => {
     };
   }
 
-  function evaluateFitness(sessions) {
+  function evaluateFitness(sessions, customRooms = null) {
     const conflicts = detectConflicts(sessions);
+    const roomMap = buildRoomMap(customRooms);
 
     // Group by section -> day for compactness & spread
     const secDays = {};
@@ -128,7 +132,7 @@ window.AI_SCHEDULER = (() => {
       else morningWeight += 0.65;
 
       // Room type alignment
-      const rInfo = ROOM_MAP[sess.room];
+      const rInfo = roomMap[sess.room];
       if (!rInfo) {
         roomMatchScore += 0.8;
       } else if (sess.kind === "online" && rInfo.type === "online") {
@@ -273,23 +277,24 @@ window.AI_SCHEDULER = (() => {
     return { roomBusy, teacherBusy, sectionBusy, sectionDayCourse, add, remove, isFree };
   }
 
-  function getRoomsForType(roomType) {
-    if (roomType === "online") return ROOMS.filter(r => r.type === "online");
+  function getRoomsForType(roomType, customRooms = null) {
+    const pool = (Array.isArray(customRooms) && customRooms.length) ? customRooms : ROOMS;
+    if (roomType === "online") return pool.filter(r => r.type === "online");
     if (roomType === "itlab") {
       return [
-        ...ROOMS.filter(r => r.type === "itlab"),
-        ...ROOMS.filter(r => r.type === "hwlab")
+        ...pool.filter(r => r.type === "itlab"),
+        ...pool.filter(r => r.type === "hwlab")
       ];
     }
     if (roomType === "hwlab") {
       return [
-        ...ROOMS.filter(r => r.type === "hwlab"),
-        ...ROOMS.filter(r => r.type === "itlab")
+        ...pool.filter(r => r.type === "hwlab"),
+        ...pool.filter(r => r.type === "itlab")
       ];
     }
     return [
-      ...ROOMS.filter(r => r.type === "lecture"),
-      ...ROOMS.filter(r => r.type === "itlab")
+      ...pool.filter(r => r.type === "lecture"),
+      ...pool.filter(r => r.type === "itlab")
     ];
   }
 
@@ -341,50 +346,53 @@ window.AI_SCHEDULER = (() => {
 
   /**
    * Main AI Model Entry Point:
-   * Schedules a new student section's courses + labs into the department timetable
-   * using CSP (MRV + LCV) followed by Simulated Annealing refinement.
+   * Schedules one or many student sections simultaneously using Global CSP (MRV + LCV)
+   * followed by Simulated Annealing refinement.
    */
-  function scheduleNewSectionAI(existingSessions, spec) {
+  function scheduleDepartmentBatchAI(existingSessions, sectionSpecs, customRooms = null) {
     const t0 = performance.now();
-    const { degree, semester, section, allowedDays, courses } = spec;
-    const secKey = `${degree}|${semester}|${section}`;
-    const daysPool = (allowedDays && allowedDays.length) ? allowedDays : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
-
-    // Clone baseline sessions and remove any previous sessions for this exact section if replacing
+    const roomsPool = (Array.isArray(customRooms) && customRooms.length) ? customRooms : ROOMS;
+    const roomMap = buildRoomMap(roomsPool);
     const baseSessions = existingSessions.map(x => ({ ...x }));
     const occ = buildOccupancy(baseSessions);
 
-    // Expand courses into weekly session tasks
     const tasks = [];
-    courses.forEach((c, idx) => {
-      const count = Math.max(1, Number(c.sessionsPerWeek) || 1);
-      for (let k = 0; k < count; k++) {
-        tasks.push({
-          taskId: `ai-${Date.now()}-${idx}-${k}`,
-          course: c.course,
-          teacher: c.teacher || "TBA",
-          roomType: c.roomType || "lecture",
-          slots: Math.max(1, Math.min(8, Number(c.slots) || 3)),
-          kind: c.roomType === "online" ? "online" : (c.roomType === "itlab" || c.roomType === "hwlab" ? "lab" : "theory"),
-          sessionNum: k + 1,
-          totalSessions: count
-        });
-      }
-    });
+    let seqId = 1;
+    for (const spec of sectionSpecs) {
+      const { degree, semester, section, allowedDays, courses } = spec;
+      const secKey = `${degree}|${semester}|${section}`;
+      const daysPool = (allowedDays && allowedDays.length) ? allowedDays : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+      (courses || []).forEach((c) => {
+        const count = Math.max(1, Number(c.sessionsPerWeek) || 1);
+        for (let k = 0; k < count; k++) {
+          tasks.push({
+            taskId: `ai-${Date.now()}-${seqId++}`,
+            degree,
+            semester,
+            section,
+            secKey,
+            daysPool,
+            course: c.course,
+            teacher: c.teacher || "TBA",
+            roomType: c.roomType || "lecture",
+            slots: Math.max(1, Math.min(8, Number(c.slots) || 3)),
+            kind: c.roomType === "online" ? "online" : (c.roomType === "itlab" || c.roomType === "hwlab" ? "lab" : "theory")
+          });
+        }
+      });
+    }
 
-    // Phase 1: MRV (Minimum Remaining Values) Ordering
-    // Compute domain size (number of valid (day, start, room) placements) for each task
     const countValidPlacements = (task) => {
-      const candidateRooms = getRoomsForType(task.roomType);
+      const candidateRooms = getRoomsForType(task.roomType, roomsPool);
       let count = 0;
-      for (const day of daysPool) {
+      for (const day of task.daysPool) {
         for (let start = 0; start <= SLOTS.length - task.slots; start++) {
           const end = start + task.slots;
           if (hitsJummah(day, start, end)) continue;
           for (const r of candidateRooms) {
-            if (occ.isFree(day, r.name, task.teacher, [secKey], start, end)) {
+            if (occ.isFree(day, r.name, task.teacher, [task.secKey], start, end)) {
               count++;
-              if (count > 120) return count; // cap for speed
+              if (count > 100) return count;
             }
           }
         }
@@ -393,7 +401,6 @@ window.AI_SCHEDULER = (() => {
     };
 
     const remaining = tasks.map(t => ({ ...t, mrv: countValidPlacements(t) }));
-    // Sort: smallest domain first, break ties by longest duration (labs first)
     remaining.sort((a, b) => (a.mrv - b.mrv) || (b.slots - a.slots));
 
     const placed = [];
@@ -401,23 +408,23 @@ window.AI_SCHEDULER = (() => {
     const explanations = [];
 
     for (const task of remaining) {
-      const candidateRooms = getRoomsForType(task.roomType);
+      const candidateRooms = getRoomsForType(task.roomType, roomsPool);
       let bestCandidate = null;
       let bestCost = Infinity;
       let candidateCount = 0;
 
-      for (const day of daysPool) {
+      for (const day of task.daysPool) {
         for (let start = 0; start <= SLOTS.length - task.slots; start++) {
           const end = start + task.slots;
           if (hitsJummah(day, start, end)) continue;
 
           for (const r of candidateRooms) {
-            if (!occ.isFree(day, r.name, task.teacher, [secKey], start, end)) continue;
+            if (!occ.isFree(day, r.name, task.teacher, [task.secKey], start, end)) continue;
             candidateCount++;
-            const cost = scoreCandidate(occ, secKey, day, start, end, r, task.roomType, task.course);
+            const cost = scoreCandidate(occ, task.secKey, day, start, end, r, task.roomType, task.course);
             if (cost < bestCost) {
               bestCost = cost;
-              bestCandidate = { day, start, end, room: r.name, roomTypeMatched: r.type === task.roomType };
+              bestCandidate = { day, start, end, room: r.name };
             }
           }
         }
@@ -431,61 +438,61 @@ window.AI_SCHEDULER = (() => {
           start: bestCandidate.start,
           end: bestCandidate.end,
           course: task.course,
-          degree,
-          semester,
-          section,
+          degree: task.degree,
+          semester: task.semester,
+          section: task.section,
           combinedSections: null,
           teacher: task.teacher,
           kind: task.kind,
+          _daysPool: task.daysPool,
           source: "AI Generated (CSP+SA)"
         };
         occ.add(newSess);
         placed.push(newSess);
         explanations.push({
+          sectionLabel: `${task.semester} ${task.degree} ${task.section}`,
           course: task.course,
           day: bestCandidate.day,
           time: `${SLOTS[bestCandidate.start].split("-")[0]} - ${SLOTS[bestCandidate.end - 1].split("-")[1]}`,
           room: bestCandidate.room,
           mrvDomain: candidateCount,
-          reason: `MRV domain=${candidateCount} valid slots; placed with cost=${bestCost.toFixed(1)} (0 clashes)`
+          reason: `MRV domain=${candidateCount} valid slots; cost=${bestCost.toFixed(1)} (0 clashes)`
         });
       } else {
         unplaced.push(task);
       }
     }
 
-    // Phase 2: Simulated Annealing Local Search Refinement on newly placed sessions
+    // Phase 2: Simulated Annealing Local Search Refinement
     const fitnessHistory = [];
-    let currentAll = [...baseSessions, ...placed];
-    let currentEval = evaluateFitness(currentAll);
+    const currentEval = evaluateFitness([...baseSessions, ...placed], roomsPool);
     const fitnessBefore = currentEval.score;
     fitnessHistory.push({ iter: 0, score: currentEval.score });
 
     let bestPlaced = placed.map(x => ({ ...x }));
     let bestScore = currentEval.score;
-
     let temp = 4.0;
-    const cooling = 0.96;
-    const iterations = placed.length > 0 ? 120 : 0;
+    const iterations = placed.length > 0 ? Math.min(280, Math.max(120, placed.length * 4)) : 0;
 
     for (let iter = 1; iter <= iterations; iter++) {
       const idx = Math.floor(Math.random() * placed.length);
       const target = placed[idx];
-      const desiredType = target.kind === "online" ? "online" : (target.kind === "lab" ? (ROOM_MAP[target.room]?.type || "itlab") : "lecture");
-      const candidateRooms = getRoomsForType(desiredType);
+      const secKey = `${target.degree}|${target.semester}|${target.section}`;
+      const desiredType = target.kind === "online" ? "online" : (target.kind === "lab" ? (roomMap[target.room]?.type || "itlab") : "lecture");
+      const candidateRooms = getRoomsForType(desiredType, roomsPool);
+      const dPool = target._daysPool || ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 
-      const randDay = daysPool[Math.floor(Math.random() * daysPool.length)];
+      const randDay = dPool[Math.floor(Math.random() * dPool.length)];
       const duration = target.end - target.start;
       const randStart = Math.floor(Math.random() * (SLOTS.length - duration + 1));
       const randEnd = randStart + duration;
       const randRoom = candidateRooms[Math.floor(Math.random() * candidateRooms.length)];
 
-      // Temporarily remove target from occupancy
       occ.remove(target);
       if (occ.isFree(randDay, randRoom.name, target.teacher, [secKey], randStart, randEnd)) {
-        const oldCost = scoreCandidate(occ, secKey, target.day, target.start, target.end, ROOM_MAP[target.room] || randRoom, desiredType, target.course);
+        const oldCost = scoreCandidate(occ, secKey, target.day, target.start, target.end, roomMap[target.room] || randRoom, desiredType, target.course);
         const newCost = scoreCandidate(occ, secKey, randDay, randStart, randEnd, randRoom, desiredType, target.course);
-        const delta = newCost - oldCost; // negative delta is improvement
+        const delta = newCost - oldCost;
 
         if (delta <= 0 || Math.random() < Math.exp(-delta / Math.max(0.1, temp))) {
           target.day = randDay;
@@ -494,13 +501,12 @@ window.AI_SCHEDULER = (() => {
           target.room = randRoom.name;
           occ.add(target);
 
-          if (iter % 10 === 0 || delta < 0) {
-            const evalNow = evaluateFitness([...baseSessions, ...placed]);
+          if (iter % 15 === 0 || delta < 0) {
+            const evalNow = evaluateFitness([...baseSessions, ...placed], roomsPool);
             if (evalNow.score > bestScore && evalNow.conflicts.hardConflicts === 0) {
               bestScore = evalNow.score;
               bestPlaced = placed.map(x => ({ ...x }));
             }
-            if (iter % 10 === 0) fitnessHistory.push({ iter, score: Math.max(bestScore, evalNow.score) });
           }
         } else {
           occ.add(target);
@@ -509,14 +515,16 @@ window.AI_SCHEDULER = (() => {
         occ.add(target);
       }
 
-      if (iter % 10 === 0 && fitnessHistory[fitnessHistory.length - 1].iter !== iter) {
+      if (iter % 20 === 0) {
         fitnessHistory.push({ iter, score: bestScore });
       }
-      temp *= cooling;
+      temp *= 0.97;
     }
 
-    const finalSessions = [...baseSessions, ...bestPlaced];
-    const finalEval = evaluateFitness(finalSessions);
+    // Strip internal _daysPool helper
+    const cleanedPlaced = bestPlaced.map(({ _daysPool, ...rest }) => rest);
+    const finalSessions = [...baseSessions, ...cleanedPlaced];
+    const finalEval = evaluateFitness(finalSessions, roomsPool);
     if (fitnessHistory[fitnessHistory.length - 1].score < finalEval.score) {
       fitnessHistory.push({ iter: iterations, score: finalEval.score });
     }
@@ -524,7 +532,7 @@ window.AI_SCHEDULER = (() => {
     const solverTimeMs = Math.max(1, Math.round(performance.now() - t0));
 
     return {
-      newSessions: bestPlaced,
+      newSessions: cleanedPlaced,
       allSessions: finalSessions,
       fitnessBefore,
       fitnessAfter: finalEval.score,
@@ -536,15 +544,21 @@ window.AI_SCHEDULER = (() => {
     };
   }
 
+  function scheduleNewSectionAI(existingSessions, spec, customRooms = null) {
+    return scheduleDepartmentBatchAI(existingSessions, [spec], customRooms);
+  }
+
   /**
    * Re-optimizes movable sessions across the entire department using Simulated Annealing
    * while guaranteeing 0 hard conflicts and preserving Jummah & Reserved blocks.
    */
-  function reoptimizeDepartmentAI(sessions) {
+  function reoptimizeDepartmentAI(sessions, customRooms = null) {
     const t0 = performance.now();
+    const roomsPool = (Array.isArray(customRooms) && customRooms.length) ? customRooms : ROOMS;
+    const roomMap = buildRoomMap(roomsPool);
     const working = sessions.map(x => ({ ...x }));
     const occ = buildOccupancy(working);
-    const initialEval = evaluateFitness(working);
+    const initialEval = evaluateFitness(working, roomsPool);
     const fitnessHistory = [{ iter: 0, score: initialEval.score }];
 
     const movableIndices = working
@@ -566,8 +580,8 @@ window.AI_SCHEDULER = (() => {
       const isWeekendSec = target.section === "Sec D" && (target.day === "Saturday" || target.day === "Sunday");
       const dayPool = isWeekendSec ? ["Saturday", "Sunday"] : regularDays;
 
-      const desiredType = target.kind === "online" ? "online" : (target.kind === "lab" ? (ROOM_MAP[target.room]?.type || "itlab") : "lecture");
-      const rooms = getRoomsForType(desiredType);
+      const desiredType = target.kind === "online" ? "online" : (target.kind === "lab" ? (roomMap[target.room]?.type || "itlab") : "lecture");
+      const rooms = getRoomsForType(desiredType, roomsPool);
 
       const candDay = dayPool[Math.floor(Math.random() * dayPool.length)];
       const candStart = Math.floor(Math.random() * (SLOTS.length - duration + 1));
@@ -576,7 +590,7 @@ window.AI_SCHEDULER = (() => {
 
       occ.remove(target);
       if (occ.isFree(candDay, candRoom.name, target.teacher, secKeys, candStart, candEnd)) {
-        const oldCost = scoreCandidate(occ, secKey, target.day, target.start, target.end, ROOM_MAP[target.room] || candRoom, desiredType, target.course);
+        const oldCost = scoreCandidate(occ, secKey, target.day, target.start, target.end, roomMap[target.room] || candRoom, desiredType, target.course);
         const newCost = scoreCandidate(occ, secKey, candDay, candStart, candEnd, candRoom, desiredType, target.course);
         const delta = newCost - oldCost;
 
@@ -594,7 +608,7 @@ window.AI_SCHEDULER = (() => {
       }
 
       if (iter % 20 === 0) {
-        const evalNow = evaluateFitness(working);
+        const evalNow = evaluateFitness(working, roomsPool);
         if (evalNow.conflicts.hardConflicts === 0 && evalNow.score > bestScore) {
           bestScore = evalNow.score;
           bestState = working.map(x => ({ ...x }));
@@ -604,7 +618,7 @@ window.AI_SCHEDULER = (() => {
       temp *= 0.96;
     }
 
-    const finalEval = evaluateFitness(bestState);
+    const finalEval = evaluateFitness(bestState, roomsPool);
     const solverTimeMs = Math.max(1, Math.round(performance.now() - t0));
 
     return {
@@ -617,11 +631,11 @@ window.AI_SCHEDULER = (() => {
     };
   }
 
-  function findBestSingleSlotAI(sessions, params) {
+  function findBestSingleSlotAI(sessions, params, customRooms = null) {
     const { degree, semester, section, course, teacher, roomType, slots, preferredDays } = params;
     const secKey = `${degree}|${semester}|${section}`;
     const occ = buildOccupancy(sessions);
-    const rooms = getRoomsForType(roomType || "lecture");
+    const rooms = getRoomsForType(roomType || "lecture", customRooms);
     const daysPool = (preferredDays && preferredDays.length) ? preferredDays : ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const dur = Math.max(1, Math.min(8, Number(slots) || 3));
 
@@ -656,6 +670,7 @@ window.AI_SCHEDULER = (() => {
     detectConflicts,
     evaluateFitness,
     scheduleNewSectionAI,
+    scheduleDepartmentBatchAI,
     reoptimizeDepartmentAI,
     findBestSingleSlotAI
   };
