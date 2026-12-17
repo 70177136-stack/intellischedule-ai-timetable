@@ -72,14 +72,27 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-2 flex-wrap">
-        <button id="btn-demo-add" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition cursor-pointer">
-          ⚡ Quick Demo: Add 1st BSRAI Sec E
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button id="btn-demo-add" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition cursor-pointer">
+          ⚡ Quick Demo
         </button>
-        <button id="btn-reoptimize-all" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition cursor-pointer">
-          🧠 Re-Optimize Dept (AI)
+        <button id="btn-reoptimize-all" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 transition cursor-pointer">
+          🧠 Re-Optimize (AI)
         </button>
-        <button id="btn-reset-baseline" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer">
+        <button id="btn-clear-blank" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition cursor-pointer" title="Clear all classes to build a brand new semester from scratch">
+          🧹 New Blank Semester
+        </button>
+        <button id="btn-export-json" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+          💾 Save (.json)
+        </button>
+        <button id="btn-import-json" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          📂 Load (.json)
+        </button>
+        <input id="import-json-file" type="file" accept=".json,application/json" class="hidden" />
+        <button id="btn-export-master-csv" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          ⬇ Dept CSV
+        </button>
+        <button id="btn-reset-baseline" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition cursor-pointer">
           ↺ Reset v1.9
         </button>
       </div>
@@ -87,20 +100,26 @@
 
     <!-- NAVIGATION TABS -->
     <div class="max-w-[1440px] mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto border-t border-slate-800/70">
-      <button data-tab="builder" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
+      <button data-tab="builder" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
         ✨ AI Section Builder
       </button>
-      <button data-tab="section" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
+      <button data-tab="batch" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
+        🚀 Full Dept Generator
+      </button>
+      <button data-tab="section" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
         🎓 Student Section View
       </button>
-      <button data-tab="master" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
-        🏛️ Master Room Grid (PDF Style)
+      <button data-tab="master" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
+        🏛️ Master Room Grid
       </button>
-      <button data-tab="faculty" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
-        👨‍🏫 Faculty & Free Rooms
+      <button data-tab="faculty" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
+        👨‍🏫 Faculty, Rooms & Free Slots
       </button>
-      <button data-tab="analytics" class="tab-btn px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
+      <button data-tab="analytics" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
         📊 AI Model & Analytics
+      </button>
+      <button data-tab="guide" class="tab-btn px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 transition whitespace-nowrap cursor-pointer">
+        📖 User Guide & Notes
       </button>
     </div>
   </header>
@@ -305,6 +324,124 @@
       </div>
     </section>
 
+    <!-- ==================== TAB 1B: FULL DEPT BATCH GENERATOR ==================== -->
+    <section id="tab-batch" class="tab-panel hidden grid grid-cols-1 xl:grid-cols-12 gap-5">
+      <!-- Left: Multi-Section & CSV Batch Builder -->
+      <div class="xl:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-white">🚀 Full Department Batch Scheduler (New Semester)</h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Select all sections of a new semester (or upload/paste a CSV), and the AI builds the entire department's clash-free timetable (08:00–18:00) in one shot.
+            </p>
+          </div>
+        </div>
+
+        <!-- Mode A: Quick Degree+Semester+Sections Queue -->
+        <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs font-bold text-cyan-300 uppercase tracking-wider">1. Add Sections to Department Queue</span>
+            <button id="btn-batch-preset-spring" class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition cursor-pointer">
+              ⚡ Load Sample Dept (12 Sections)
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <select id="batch-degree" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
+              <option value="BSRAI">BSRAI</option>
+              <option value="BSES">BSES</option>
+            </select>
+            <select id="batch-semester" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
+              <option value="1st">1st Sem</option>
+              <option value="2nd">2nd Sem</option>
+              <option value="3rd">3rd Sem</option>
+              <option value="4th">4th Sem</option>
+              <option value="5th">5th Sem</option>
+              <option value="6th">6th Sem</option>
+              <option value="7th">7th Sem</option>
+            </select>
+            <input id="batch-sections-input" type="text" value="Sec A, Sec B" placeholder="Sec A, Sec B, Sec C" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none" />
+            <button id="btn-batch-add-queue" class="px-3 py-2 rounded-lg text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 transition cursor-pointer">
+              + Add to Queue
+            </button>
+          </div>
+
+          <div id="batch-queue-list" class="space-y-1.5 max-h-48 overflow-y-auto pr-1 text-xs"></div>
+        </div>
+
+        <!-- Mode B: CSV Bulk Import -->
+        <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs font-bold text-amber-300 uppercase tracking-wider">2. Or Bulk Import via CSV (Excel Export)</span>
+            <div class="flex items-center gap-2">
+              <button id="btn-batch-sample-csv" class="text-[11px] font-semibold px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">
+                Load Sample CSV
+              </button>
+              <label class="text-[11px] font-semibold px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer">
+                Upload .CSV
+                <input id="batch-csv-file" type="file" accept=".csv,text/csv" class="hidden" />
+              </label>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400 font-mono">Format: Degree,Semester,Section,Course,Teacher,RoomType(lecture/itlab/hwlab),Slots(2-6),PerWeek(1-3)</p>
+          <textarea id="batch-csv-text" rows="5" placeholder="BSRAI,1st,Sec A,ICT and Programming,Ms. Samawal Razi,lecture,3,1&#10;BSRAI,1st,Sec A,ICT and Programming (Lab),Ms. Samawal Razi,itlab,5,1" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-[11px] font-mono text-slate-200 outline-none focus:border-cyan-500"></textarea>
+        </div>
+
+        <!-- Execution Options -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input id="batch-clear-existing" type="checkbox" checked class="accent-cyan-500 rounded" />
+            <span>Clear old timetable &amp; build fresh semester from scratch</span>
+          </label>
+          <select id="batch-days-mode" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none">
+            <option value="mon-fri">Mon – Fri (Regular)</option>
+            <option value="mon-sat">Mon – Sat (Extended)</option>
+          </select>
+        </div>
+
+        <button id="btn-run-batch-ai" class="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-gradient-to-r from-indigo-500 via-cyan-500 to-emerald-500 hover:brightness-110 text-slate-950 shadow-lg shadow-cyan-500/20 transition cursor-pointer">
+          🚀 Generate Entire Department Timetable (Global CSP + SA)
+        </button>
+      </div>
+
+      <!-- Right: Batch Generation Summary -->
+      <div class="xl:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="border-b border-slate-800 pb-3">
+          <h2 class="text-base font-bold text-white" id="batch-result-title">Full Department AI Output</h2>
+          <p class="text-xs text-slate-400" id="batch-result-subtitle">Queue sections or paste CSV on the left, then click Generate.</p>
+        </div>
+
+        <div id="batch-stats-grid" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-[11px] text-slate-400">Sections Built</div>
+            <div id="batch-stat-sections" class="text-base font-bold font-mono text-white">0</div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-[11px] text-slate-400">Total Classes</div>
+            <div id="batch-stat-classes" class="text-base font-bold font-mono text-cyan-300">0</div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-[11px] text-slate-400">Hard Clashes</div>
+            <div id="batch-stat-clashes" class="text-base font-bold font-mono text-emerald-400">0</div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-[11px] text-slate-400">Fitness / Time</div>
+            <div id="batch-stat-fit" class="text-base font-bold font-mono text-indigo-300">0%</div>
+          </div>
+        </div>
+
+        <div id="batch-sections-summary" class="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+          <div class="rounded-xl border border-dashed border-slate-800 p-8 text-center text-slate-400 text-xs">
+            <div class="text-3xl mb-2">🏛️🤖</div>
+            <p class="font-medium text-slate-300">Future Semester Auto-Generator</p>
+            <p class="mt-1 text-slate-500 max-w-md mx-auto">
+              Use "⚡ Load Sample Dept (12 Sections)" to test generating a full 12-section department timetable from scratch in under 1 second!
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== TAB 2: STUDENT SECTION VIEW ==================== -->
     <section id="tab-section" class="tab-panel hidden space-y-4">
       <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-end justify-between gap-3">
@@ -422,10 +559,10 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: FACULTY & FREE ROOMS ==================== -->
+    <!-- ==================== TAB 4: FACULTY, ROOMS & FREE ROOMS ==================== -->
     <section id="tab-faculty" class="tab-panel hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
       <!-- Teacher Schedule -->
-      <div class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div class="lg:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-bold text-white">Faculty Teaching Schedule</h2>
@@ -438,43 +575,65 @@
         <div id="faculty-schedule-list" class="space-y-2 max-h-[520px] overflow-y-auto pr-1"></div>
       </div>
 
-      <!-- Free Room Finder -->
-      <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div>
-          <h2 class="text-base font-bold text-white">Free Room & Lab Finder (08:00–18:00)</h2>
-          <p class="text-xs text-slate-400">Instantly check which rooms or labs are unoccupied for extra classes or exams.</p>
+      <!-- Free Room Finder + Room Manager -->
+      <div class="lg:col-span-6 space-y-5">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 class="text-base font-bold text-white">Free Room & Lab Finder (08:00–18:00)</h2>
+            <p class="text-xs text-slate-400">Instantly check which rooms or labs are unoccupied for extra classes or exams.</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Day</label>
+              <select id="free-day" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Room Type</label>
+              <select id="free-type" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
+                <option value="all">All Rooms & Labs</option>
+                <option value="lecture">Lecture Rooms</option>
+                <option value="itlab">IT / Computing Labs</option>
+                <option value="hwlab">Hardware Labs</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Start Slot</label>
+              <select id="free-start" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Duration</label>
+              <select id="free-dur" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
+                <option value="2">1.0 Hour (2 slots)</option>
+                <option value="3" selected>1.5 Hours (3 slots)</option>
+                <option value="5">2.5 Hours (5 slots)</option>
+                <option value="6">3.0 Hours (6 slots)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="free-rooms-result" class="space-y-2 max-h-[260px] overflow-y-auto pr-1"></div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
+        <!-- Room & Lab Manager -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
           <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Day</label>
-            <select id="free-day" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none"></select>
+            <h2 class="text-base font-bold text-white">🏛️ Department Room & Lab Manager</h2>
+            <p class="text-xs text-slate-400">Add new classrooms or labs for future semesters — the AI immediately uses them.</p>
           </div>
-          <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Room Type</label>
-            <select id="free-type" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
-              <option value="all">All Rooms & Labs</option>
-              <option value="lecture">Lecture Rooms</option>
-              <option value="itlab">IT / Computing Labs</option>
-              <option value="hwlab">Hardware Labs</option>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="room-new-name" type="text" placeholder="Room Name (e.g. AI-LAB-2)" class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none" />
+            <select id="room-new-type" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
+              <option value="lecture">Lecture Room</option>
+              <option value="itlab">IT Lab</option>
+              <option value="hwlab">Hardware Lab</option>
             </select>
+            <button id="btn-add-room" class="px-3 py-2 rounded-lg text-xs font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 cursor-pointer">
+              + Add Room
+            </button>
           </div>
-          <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Start Slot</label>
-            <select id="free-start" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none"></select>
-          </div>
-          <div>
-            <label class="block text-[11px] text-slate-400 mb-1">Duration</label>
-            <select id="free-dur" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white outline-none">
-              <option value="2">1.0 Hour (2 slots)</option>
-              <option value="3" selected>1.5 Hours (3 slots)</option>
-              <option value="5">2.5 Hours (5 slots)</option>
-              <option value="6">3.0 Hours (6 slots)</option>
-            </select>
-          </div>
+          <div id="rooms-manager-list" class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pt-1"></div>
         </div>
-
-        <div id="free-rooms-result" class="space-y-2 max-h-[430px] overflow-y-auto pr-1"></div>
       </div>
     </section>
 
@@ -535,6 +694,67 @@
           <span id="audit-badge" class="text-xs font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">0 Hard Violations</span>
         </div>
         <div id="audit-details" class="text-xs text-slate-300"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 7: USER GUIDE & VIVA NOTES ==================== -->
+    <section id="tab-guide" class="tab-panel hidden space-y-5">
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-5">
+        <div class="border-b border-slate-800 pb-3">
+          <h2 class="text-lg font-bold text-white">📖 IntelliSchedule AI — User Guide &amp; Presentation Notes</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Step-by-step instructions to generate future department timetables, share schedules, and explain the AI model.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed">
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-2">
+            <h3 class="text-sm font-bold text-cyan-300">1️⃣ Naya Semester (e.g. Spring 2027) Scratch Se Kaise Banayein?</h3>
+            <ol class="list-decimal list-inside space-y-1.5 text-slate-300">
+              <li>Top bar par <strong class="text-rose-300">🧹 New Blank Semester</strong> button dabayein (is se purana timetable clear ho jayega).</li>
+              <li>Agar naye rooms ya labs add karne hon, toh <strong>👨‍🏫 Faculty, Rooms &amp; Free Slots</strong> tab mein ja kar Room Manager se add kar dein.</li>
+              <li>Ab <strong>🚀 Full Dept Generator</strong> tab kholein:
+                <ul class="list-disc list-inside ml-4 mt-1 text-slate-400">
+                  <li>Degree + Semester + Sections (e.g. <code>Sec A, Sec B, Sec C</code>) queue mein add karein, <strong>ya</strong></li>
+                  <li>Excel/CSV file upload ya paste karein.</li>
+                </ul>
+              </li>
+              <li><strong class="text-emerald-300">🚀 Generate Entire Department Timetable</strong> par click karein — AI poore department ka clash-free schedule 08:00–18:00 mein bana dega!</li>
+              <li><strong class="text-cyan-300">💾 Save (.json)</strong> aur <strong class="text-slate-200">⬇ Dept CSV</strong> se poora naya timetable download kar ke save/share kar lein.</li>
+            </ol>
+          </div>
+
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-2">
+            <h3 class="text-sm font-bold text-indigo-300">2️⃣ Sirf Ek Naya Section Add Karna Ho Toh?</h3>
+            <ol class="list-decimal list-inside space-y-1.5 text-slate-300">
+              <li><strong>✨ AI Section Builder</strong> tab par jayein.</li>
+              <li>Degree (<code>BSRAI</code> / <code>BSES</code> / Custom), Semester, aur Section (e.g. <code>Sec E</code>) likhein.</li>
+              <li><strong>📥 Auto-Load Degree Curriculum</strong> dabayein (ya apni marzi ke courses &amp; teachers edit karein).</li>
+              <li><strong>🤖 Generate Conflict-Free Timetable with AI</strong> click karein — AI purane saare sections, teachers aur rooms se clash bachate hue naya section fit kar dega.</li>
+            </ol>
+          </div>
+
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-2">
+            <h3 class="text-sm font-bold text-emerald-300">3️⃣ Students &amp; Teachers Ko Timetable Kaise Dein?</h3>
+            <ul class="list-disc list-inside space-y-1.5 text-slate-300">
+              <li><strong>🎓 Student Section View:</strong> Kisi bhi degree/section ko select karein aur <strong>🖨️ Print Schedule</strong>, <strong>⬇ CSV</strong>, ya <strong>📅 .ICS</strong> (Google/Outlook Calendar) download karein.</li>
+              <li><strong>🏛️ Master Room Grid:</strong> Bilkul official PDF timetable jaisa poora Room × Time matrix dekhein aur kisi bhi teacher/section ko search karein.</li>
+              <li><strong>👨‍🏫 Faculty &amp; Free Slots:</strong> Har teacher ka weekly load aur make-up classes ke liye khali rooms check karein.</li>
+            </ul>
+          </div>
+
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-2">
+            <h3 class="text-sm font-bold text-amber-300">4️⃣ Sir Awais Viva / Project Explanation Notes</h3>
+            <ul class="list-disc list-inside space-y-1.5 text-slate-300">
+              <li><strong>Problem Type:</strong> NP-Hard Combinatorial Optimization / University Course Timetabling Problem (UCTP).</li>
+              <li><strong>Hard Constraints (Must = 0):</strong> No Room Overlap, No Teacher Clash, No Student Section Clash, Operating Hours <code>08:00–18:00</code>, Friday Jummah Break <code>13:00–14:00</code>.</li>
+              <li><strong>AI Algorithm:</strong>
+                <ul class="list-disc list-inside ml-4 mt-1 text-slate-400">
+                  <li><strong>Stage 1 (CSP):</strong> <em>Minimum Remaining Values (MRV)</em> orders hardest labs/teachers first; <em>Least Constraining Value (LCV)</em> picks lowest-cost slot.</li>
+                  <li><strong>Stage 2 (Metaheuristic):</strong> <em>Simulated Annealing (SA)</em> improves Schedule Fitness % by minimizing student idle gaps and balancing daily load.</li>
+                </ul>
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
     </section>
 
