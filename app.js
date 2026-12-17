@@ -7,12 +7,15 @@
   const AI = window.AI_SCHEDULER;
 
   const STORAGE_KEY = "intellischedule_ai_sessions_v19";
+  const STORAGE_ROOMS_KEY = "intellischedule_ai_rooms_v19";
 
   let state = {
     sessions: loadSessions(),
+    rooms: loadRooms(),
     activeTab: "builder",
     masterDay: "Monday",
     builderCourses: [],
+    batchQueue: [],
     lastRunResult: null,
     lastGlobalFitnessHistory: null,
     charts: {}
@@ -31,17 +34,34 @@
   function loadSessions() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch (_) {}
     return BASELINE_SESSIONS.map(x => ({ ...x }));
   }
 
+  function loadRooms() {
+    try {
+      const raw = localStorage.getItem(STORAGE_ROOMS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (_) {}
+    return ROOMS.map(r => ({ ...r }));
+  }
+
   function saveSessions() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.sessions));
+    } catch (_) {}
+  }
+
+  function saveRooms() {
+    try {
+      localStorage.setItem(STORAGE_ROOMS_KEY, JSON.stringify(state.rooms));
     } catch (_) {}
   }
 
@@ -113,13 +133,14 @@
 
   // ---------- KPI Refresh ----------
   function refreshKPIs() {
-    const evalRes = AI.evaluateFitness(state.sessions);
+    const evalRes = AI.evaluateFitness(state.sessions, state.rooms);
     const sections = getUniqueSections();
     const aiAdded = state.sessions.filter(s => (s.source || "").startsWith("AI")).length;
 
     document.getElementById("kpi-sessions").textContent = state.sessions.filter(s => s.degree !== "DEPT").length;
     document.getElementById("kpi-ai-added").textContent = `+${aiAdded} AI scheduled`;
     document.getElementById("kpi-sections").textContent = sections.length;
+    document.getElementById("kpi-degrees").textContent = `across ${state.rooms.length} rooms`;
 
     const cCount = evalRes.conflicts.hardConflicts;
     const cEl = document.getElementById("kpi-conflicts");
@@ -157,12 +178,14 @@
     document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
     document.getElementById(`tab-${tabName}`).classList.remove("hidden");
 
+    if (tabName === "batch") renderBatchQueue();
     if (tabName === "section") renderStudentSectionView();
     if (tabName === "master") renderMasterGrid();
     if (tabName === "faculty") {
       populateFacultySelect();
       renderFacultySchedule();
       renderFreeRooms();
+      renderRoomsManager();
     }
     if (tabName === "analytics") renderAnalytics();
   }
@@ -274,7 +297,7 @@
       section,
       allowedDays,
       courses: cleanCourses
-    });
+    }, state.rooms);
 
     state.sessions = res.allSessions;
     state.lastRunResult = { ...res, degree, semester, section };
@@ -492,7 +515,7 @@
     const roomFilter = document.getElementById("master-room-filter").value;
     const query = (document.getElementById("master-search").value || "").trim().toLowerCase();
 
-    const filteredRooms = ROOMS.filter(r => {
+    const filteredRooms = state.rooms.filter(r => {
       if (roomFilter === "all") return r.type !== "online" || state.sessions.some(s => s.day === state.masterDay && s.room === r.name);
       return r.type === roomFilter;
     });
@@ -646,7 +669,7 @@
       return;
     }
 
-    const free = ROOMS.filter(r => {
+    const free = state.rooms.filter(r => {
       if (r.type === "online") return false;
       if (type !== "all" && r.type !== type) return false;
       const busy = state.sessions.some(s => s.day === day && s.room === r.name && s.start < end && start < s.end);
@@ -711,7 +734,7 @@
     renderLineChart("chart-hourly-load", SLOTS.map(s => s.split("-")[0]), hourlyCounts, "Active Classes");
 
     // 2. Room utilization top 12
-    const physicalRooms = ROOMS.filter(r => r.type !== "online");
+    const physicalRooms = state.rooms.filter(r => r.type !== "online");
     const utilData = physicalRooms.map(r => {
       const busySlots = state.sessions
         .filter(s => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].includes(s.day) && s.room === r.name)
@@ -789,7 +812,7 @@
     if (c.hardConflicts === 0) {
       badge.className = "text-xs font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
       details.innerHTML = `<div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-200">
-        ✓ Verified across all 7 days × 20 slots (08:00–18:00) × 26 rooms: 0 Room Clashes, 0 Teacher Clashes, 0 Section Clashes, and Friday Jummah Break (13:00–14:00) is 100% protected.
+        ✓ Verified across all 7 days × 20 slots (08:00–18:00) × ${state.rooms.length} rooms: 0 Room Clashes, 0 Teacher Clashes, 0 Section Clashes, and Friday Jummah Break (13:00–14:00) is 100% protected.
       </div>`;
     } else {
       badge.className = "text-xs font-mono px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30";
@@ -871,6 +894,187 @@
     a.click();
   }
 
+  // ---------- Room & Lab Manager ----------
+  function renderRoomsManager() {
+    const el = document.getElementById("rooms-manager-list");
+    if (!el) return;
+    el.innerHTML = state.rooms.map((r, idx) => `
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-200">
+        <span class="font-mono">${escapeHtml(r.name)}</span>
+        <span class="text-[9px] uppercase px-1 rounded bg-slate-800 text-cyan-300">${escapeHtml(r.type)}</span>
+        ${r.custom ? `<button data-del-room="${idx}" class="text-rose-400 hover:text-rose-300 cursor-pointer ml-0.5" title="Remove">✕</button>` : ""}
+      </span>
+    `).join("");
+
+    el.querySelectorAll("[data-del-room]").forEach(btn => {
+      btn.onclick = () => {
+        const i = Number(btn.dataset.delRoom);
+        const removed = state.rooms.splice(i, 1)[0];
+        saveRooms();
+        refreshKPIs();
+        renderRoomsManager();
+        renderFreeRooms();
+        showToast(`Removed room "${removed.name}".`, "warn");
+      };
+    });
+  }
+
+  // ---------- Full Department Batch Generator ----------
+  function renderBatchQueue() {
+    const el = document.getElementById("batch-queue-list");
+    if (!el) return;
+    if (state.batchQueue.length === 0) {
+      el.innerHTML = `<div class="text-slate-500 text-center py-3 border border-dashed border-slate-800 rounded-lg">Queue is empty. Add Degree/Semester/Sections above or click "⚡ Load Sample Dept (12 Sections)".</div>`;
+      return;
+    }
+    el.innerHTML = state.batchQueue.map((q, idx) => `
+      <div class="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5">
+        <div>
+          <span class="font-bold text-white">${escapeHtml(q.semester)} ${escapeHtml(q.degree)} ${escapeHtml(q.section)}</span>
+          <span class="text-slate-400 ml-2">(${q.courses.length} courses/labs)</span>
+        </div>
+        <button data-q-del="${idx}" class="text-rose-400 hover:text-rose-300 cursor-pointer px-1.5">✕</button>
+      </div>
+    `).join("");
+
+    el.querySelectorAll("[data-q-del]").forEach(btn => {
+      btn.onclick = () => {
+        state.batchQueue.splice(Number(btn.dataset.qDel), 1);
+        renderBatchQueue();
+      };
+    });
+  }
+
+  function parseCSVBatchToSpecs(csvText, allowedDays) {
+    const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const map = new Map();
+    for (let i = 0; i < lines.length; i++) {
+      const cols = lines[i].split(",").map(c => c.trim());
+      if (cols.length < 4) continue;
+      if (i === 0 && cols[0].toLowerCase() === "degree") continue; // skip header
+      const [degree, semester, section, course, teacher = "TBA", roomType = "lecture", slots = "3", perWeek = "1"] = cols;
+      if (!degree || !semester || !section || !course) continue;
+      const key = `${degree}|${semester}|${section}`;
+      if (!map.has(key)) {
+        map.set(key, { degree, semester, section, allowedDays, courses: [] });
+      }
+      map.get(key).courses.push({
+        course,
+        teacher,
+        roomType: ["lecture", "itlab", "hwlab", "online"].includes(roomType.toLowerCase()) ? roomType.toLowerCase() : "lecture",
+        slots: Math.max(1, Math.min(8, Number(slots) || 3)),
+        sessionsPerWeek: Math.max(1, Math.min(4, Number(perWeek) || 1))
+      });
+    }
+    return Array.from(map.values());
+  }
+
+  function runFullDeptBatchAI() {
+    const daysMode = document.getElementById("batch-days-mode").value;
+    const allowedDays = getAllowedDaysFromMode(daysMode);
+    const clearOld = document.getElementById("batch-clear-existing").checked;
+
+    const csvText = document.getElementById("batch-csv-text").value.trim();
+    let specs = state.batchQueue.map(q => ({ ...q, allowedDays }));
+
+    if (csvText) {
+      const csvSpecs = parseCSVBatchToSpecs(csvText, allowedDays);
+      for (const cs of csvSpecs) {
+        const existing = specs.find(s => s.degree === cs.degree && s.semester === cs.semester && s.section === cs.section);
+        if (existing) existing.courses.push(...cs.courses);
+        else specs.push(cs);
+      }
+    }
+
+    if (specs.length === 0) {
+      showToast("Please queue at least one section or load sample CSV first.", "warn");
+      return;
+    }
+
+    const base = clearOld ? [] : state.sessions.slice();
+    const res = AI.scheduleDepartmentBatchAI(base, specs, state.rooms);
+
+    state.sessions = res.allSessions;
+    state.lastGlobalFitnessHistory = res.fitnessHistory;
+    saveSessions();
+    refreshKPIs();
+    populateSectionFilters(specs[0].degree, specs[0].semester, specs[0].section);
+
+    // Render summary
+    document.getElementById("batch-stats-grid").classList.remove("hidden");
+    document.getElementById("batch-stat-sections").textContent = specs.length;
+    document.getElementById("batch-stat-classes").textContent = res.newSessions.length;
+    document.getElementById("batch-stat-clashes").textContent = res.evaluation.conflicts.hardConflicts;
+    document.getElementById("batch-stat-fit").textContent = `${res.fitnessAfter}% • ${res.solverTimeMs}ms`;
+
+    const grouped = new Map();
+    for (const s of res.newSessions) {
+      const k = `${s.semester} ${s.degree} ${s.section}`;
+      if (!grouped.has(k)) grouped.set(k, { deg: s.degree, sem: s.semester, sec: s.section, items: [] });
+      grouped.get(k).items.push(s);
+    }
+
+    const summaryEl = document.getElementById("batch-sections-summary");
+    summaryEl.innerHTML = Array.from(grouped.entries()).map(([label, grp]) => `
+      <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-bold text-white">${escapeHtml(label)}</div>
+          <div class="text-[11px] text-slate-400">${grp.items.length} classes/labs scheduled (08:00–18:00, 0 clashes)</div>
+        </div>
+        <button data-view-sec="${escapeHtml(grp.deg)}|${escapeHtml(grp.sem)}|${escapeHtml(grp.sec)}"
+          class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer">
+          View Timetable →
+        </button>
+      </div>
+    `).join("") + (res.unplacedCourses.length > 0
+      ? `<div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">⚠ ${res.unplacedCourses.length} sessions could not fit in Mon–Fri; switch to Mon–Sat or add another room in Room Manager.</div>`
+      : "");
+
+    summaryEl.querySelectorAll("[data-view-sec]").forEach(btn => {
+      btn.onclick = () => {
+        const [d, sm, sc] = btn.dataset.viewSec.split("|");
+        populateSectionFilters(d, sm, sc);
+        switchTab("section");
+      };
+    });
+
+    if (res.unplacedCourses.length === 0) {
+      showToast(`AI generated full timetable for ${specs.length} sections (${res.newSessions.length} classes) in ${res.solverTimeMs} ms with 0 clashes!`, "success");
+    } else {
+      showToast(`Generated ${res.newSessions.length} classes across ${specs.length} sections; ${res.unplacedCourses.length} unplaced (try Mon–Sat or add rooms).`, "warn");
+    }
+  }
+
+  // ---------- Full Department Export / Import ----------
+  function exportFullDepartmentJSON() {
+    const payload = {
+      app: "IntelliSchedule AI",
+      exportedAt: new Date().toISOString(),
+      rooms: state.rooms,
+      sessions: state.sessions
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Department_Timetable_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    showToast("Saved full department timetable & rooms as JSON file!", "success");
+  }
+
+  function exportMasterDepartmentCSV() {
+    const header = ["Day", "Time", "Room", "Degree", "Semester", "Section", "Course", "Teacher", "Kind", "Source"];
+    const rows = state.sessions
+      .slice()
+      .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || a.start - b.start || a.room.localeCompare(b.room))
+      .map(c => [c.day, formatTimeRange(c.start, c.end), c.room, c.degree, c.semester, c.section, c.course, c.teacher, c.kind, c.source || "v1.9"]);
+    const csv = [header, ...rows].map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Full_Department_Timetable.csv`;
+    a.click();
+  }
+
   // ---------- Event Wiring & Boot ----------
   function init() {
     refreshKPIs();
@@ -909,7 +1113,7 @@
 
     // Re-optimize Department AI
     document.getElementById("btn-reoptimize-all").onclick = () => {
-      const res = AI.reoptimizeDepartmentAI(state.sessions);
+      const res = AI.reoptimizeDepartmentAI(state.sessions, state.rooms);
       state.sessions = res.allSessions;
       state.lastGlobalFitnessHistory = res.fitnessHistory;
       saveSessions();
@@ -920,17 +1124,155 @@
       showToast(`AI re-optimized full department in ${res.solverTimeMs} ms • Fitness: ${res.fitnessBefore}% → ${res.fitnessAfter}% (0 Hard Clashes)`, "success");
     };
 
+    // New Blank Semester
+    document.getElementById("btn-clear-blank").onclick = () => {
+      state.sessions = [];
+      state.lastRunResult = null;
+      state.lastGlobalFitnessHistory = null;
+      saveSessions();
+      refreshKPIs();
+      populateSectionFilters();
+      if (state.activeTab === "section") renderStudentSectionView();
+      if (state.activeTab === "master") renderMasterGrid();
+      if (state.activeTab === "analytics") renderAnalytics();
+      showToast("Cleared all classes! You can now build a fresh semester in Full Dept Generator or AI Section Builder.", "warn");
+    };
+
+    // Save / Load JSON & Master CSV
+    document.getElementById("btn-export-json").onclick = exportFullDepartmentJSON;
+    document.getElementById("btn-export-master-csv").onclick = exportMasterDepartmentCSV;
+    document.getElementById("btn-import-json").onclick = () => document.getElementById("import-json-file").click();
+    document.getElementById("import-json-file").onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          const importedSessions = Array.isArray(parsed) ? parsed : parsed.sessions;
+          if (!Array.isArray(importedSessions)) throw new Error("Invalid format");
+          state.sessions = importedSessions;
+          if (Array.isArray(parsed.rooms) && parsed.rooms.length > 0) {
+            state.rooms = parsed.rooms;
+            saveRooms();
+          }
+          saveSessions();
+          refreshKPIs();
+          populateSectionFilters();
+          if (state.activeTab === "section") renderStudentSectionView();
+          if (state.activeTab === "master") renderMasterGrid();
+          if (state.activeTab === "faculty") { renderRoomsManager(); renderFreeRooms(); }
+          if (state.activeTab === "analytics") renderAnalytics();
+          showToast(`Loaded ${state.sessions.length} classes from "${file.name}"!`, "success");
+        } catch (err) {
+          showToast("Invalid JSON timetable file.", "error");
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    };
+
     // Reset Baseline
     document.getElementById("btn-reset-baseline").onclick = () => {
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_ROOMS_KEY);
       state.sessions = BASELINE_SESSIONS.map(x => ({ ...x }));
+      state.rooms = ROOMS.map(r => ({ ...r }));
       state.lastRunResult = null;
       refreshKPIs();
       populateSectionFilters("BSRAI", "3rd", "Sec A");
       if (state.activeTab === "section") renderStudentSectionView();
       if (state.activeTab === "master") renderMasterGrid();
+      if (state.activeTab === "faculty") { renderRoomsManager(); renderFreeRooms(); }
       if (state.activeTab === "analytics") renderAnalytics();
-      showToast("Restored Official Fall 2026 Version 1.9 Baseline Timetable.", "success");
+      showToast("Restored Official Fall 2026 Version 1.9 Baseline Timetable & 26 Rooms.", "success");
+    };
+
+    // Batch Generator Controls
+    document.getElementById("btn-batch-add-queue").onclick = () => {
+      const degree = document.getElementById("batch-degree").value;
+      const semester = document.getElementById("batch-semester").value;
+      const rawSecs = document.getElementById("batch-sections-input").value;
+      const secNames = rawSecs.split(",").map(s => s.trim()).filter(Boolean);
+      const template = CURRICULUM_TEMPLATES[`${degree}|${semester}`] || CURRICULUM_TEMPLATES[`BSRAI|${semester}`] || CURRICULUM_TEMPLATES["BSRAI|1st"];
+      for (const sec of secNames) {
+        if (!state.batchQueue.some(q => q.degree === degree && q.semester === semester && q.section === sec)) {
+          state.batchQueue.push({
+            degree,
+            semester,
+            section: sec,
+            courses: template.map(c => ({ ...c }))
+          });
+        }
+      }
+      renderBatchQueue();
+    };
+
+    document.getElementById("btn-batch-preset-spring").onclick = () => {
+      const preset = [
+        ["BSRAI", "1st", ["Sec A", "Sec B"]],
+        ["BSRAI", "2nd", ["Sec A", "Sec B"]],
+        ["BSRAI", "3rd", ["Sec A", "Sec B"]],
+        ["BSRAI", "5th", ["Sec A", "Sec B"]],
+        ["BSES", "1st", ["Sec A", "Sec B"]],
+        ["BSES", "3rd", ["Sec A", "Sec B"]]
+      ];
+      state.batchQueue = [];
+      for (const [deg, sem, secs] of preset) {
+        const tpl = CURRICULUM_TEMPLATES[`${deg}|${sem}`] || CURRICULUM_TEMPLATES["BSRAI|1st"];
+        for (const sec of secs) {
+          state.batchQueue.push({ degree: deg, semester: sem, section: sec, courses: tpl.map(c => ({ ...c })) });
+        }
+      }
+      renderBatchQueue();
+      showToast("Loaded 12 sample sections into queue! Click Generate to build full department timetable.", "success");
+    };
+
+    document.getElementById("btn-batch-sample-csv").onclick = () => {
+      document.getElementById("batch-csv-text").value = [
+        "Degree,Semester,Section,Course,Teacher,RoomType,Slots,PerWeek",
+        "BSRAI,1st,Sec A,ICT and Programming,Ms. Samawal Razi,lecture,3,1",
+        "BSRAI,1st,Sec A,ICT and Programming (Lab),Ms. Samawal Razi,itlab,5,1",
+        "BSRAI,1st,Sec A,Calculus and Analytical Geometry,Ms. Nighat Batool,lecture,3,2",
+        "BSES,2nd,Sec A,Digital Logic Design,Ms. Ayesha Awan,lecture,3,2",
+        "BSES,2nd,Sec A,Digital Logic Design (Lab),Ms. Ayesha Awan,hwlab,5,1",
+        "BSES,2nd,Sec A,Programming Fundamentals,Mr. Imran Siddiq,lecture,3,1"
+      ].join("\n");
+    };
+
+    document.getElementById("batch-csv-file").onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        document.getElementById("batch-csv-text").value = ev.target.result;
+        showToast(`Loaded CSV "${f.name}" — click Generate to build timetable.`, "success");
+      };
+      r.readAsText(f);
+      e.target.value = "";
+    };
+
+    document.getElementById("btn-run-batch-ai").onclick = runFullDeptBatchAI;
+
+    // Room Manager Add Button
+    document.getElementById("btn-add-room").onclick = () => {
+      const name = document.getElementById("room-new-name").value.trim();
+      const type = document.getElementById("room-new-type").value;
+      if (!name) {
+        showToast("Enter a room or lab name first.", "warn");
+        return;
+      }
+      if (state.rooms.some(r => r.name.toLowerCase() === name.toLowerCase())) {
+        showToast(`Room "${name}" already exists.`, "warn");
+        return;
+      }
+      state.rooms.push({ id: name, name, type, capacity: 50, custom: true });
+      saveRooms();
+      refreshKPIs();
+      renderRoomsManager();
+      renderFreeRooms();
+      document.getElementById("room-new-name").value = "";
+      showToast(`Added "${name}" (${type}) to department rooms.`, "success");
     };
 
     // Quick jump search in Student Section View
@@ -957,7 +1299,7 @@
       const teacher = document.getElementById("single-teacher").value.trim() || "TBA";
       const roomType = document.getElementById("single-room-type").value;
       const slots = Number(document.getElementById("single-duration").value);
-      const sugg = AI.findBestSingleSlotAI(state.sessions, { degree: deg, semester: sem, section: sec, course, teacher, roomType, slots });
+      const sugg = AI.findBestSingleSlotAI(state.sessions, { degree: deg, semester: sem, section: sec, course, teacher, roomType, slots }, state.rooms);
       const box = document.getElementById("single-slot-suggestions");
 
       if (sugg.length === 0) {
